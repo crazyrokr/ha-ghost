@@ -186,31 +186,38 @@ class AddonContainer:
         # file, so every container gets a companion that serves the mounted
         # options.json under the hostname `supervisor`. It is read per
         # request, so set_options + restart picks new options up.
-        subprocess.run(
-            ["docker", "run", "-d", "--name", self.supervisor_name,
-             "--network", network, "-v", f"{self.data_dir}:/data",
-             "--entrypoint", "node", image, "-e", FAKE_SUPERVISOR_JS],
-            capture_output=True, text=True, timeout=120, check=True,
-        )
-        supervisor_ip = subprocess.run(
-            ["docker", "inspect", "-f",
-             "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
-             self.supervisor_name],
-            capture_output=True, text=True, timeout=60, check=True,
-        ).stdout.strip()
-        time.sleep(1)
-        # The real add-on runs with tmpfs /tmp (config.yaml); plain docker run
-        # would keep bashio's /tmp/.bashio options cache across `docker
-        # restart`, so a restart would not pick up new options.
-        subprocess.run(
-            ["docker", "run", "-d", "--name", self.name, "--network", network,
-             "--tmpfs", "/tmp",
-             "--add-host", f"supervisor:{supervisor_ip}",
-             "-v", f"{self.data_dir}:/data", "-v", f"{self.volume}:/config",
-             "-p", f"127.0.0.1::{GHOST_PORT}", "-p", f"127.0.0.1::{INGRESS_PORT}",
-             image],
-            capture_output=True, text=True, timeout=120, check=True,
-        )
+        try:
+            subprocess.run(
+                ["docker", "run", "-d", "--name", self.supervisor_name,
+                 "--network", network, "-v", f"{self.data_dir}:/data",
+                 "--entrypoint", "node", image, "-e", FAKE_SUPERVISOR_JS],
+                capture_output=True, text=True, timeout=120, check=True,
+            )
+            supervisor_ip = subprocess.run(
+                ["docker", "inspect", "-f",
+                 "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+                 self.supervisor_name],
+                capture_output=True, text=True, timeout=60, check=True,
+            ).stdout.strip()
+            time.sleep(1)
+            # The real add-on runs with tmpfs /tmp (config.yaml); plain docker
+            # run would keep bashio's /tmp/.bashio options cache across
+            # `docker restart`, so a restart would not pick up new options.
+            subprocess.run(
+                ["docker", "run", "-d", "--name", self.name, "--network", network,
+                 "--tmpfs", "/tmp",
+                 "--add-host", f"supervisor:{supervisor_ip}",
+                 "-v", f"{self.data_dir}:/data", "-v", f"{self.volume}:/config",
+                 "-p", f"127.0.0.1::{GHOST_PORT}", "-p", f"127.0.0.1::{INGRESS_PORT}",
+                 image],
+                capture_output=True, text=True, timeout=120, check=True,
+            )
+        except Exception:
+            # launch() has no finalizer for this object yet — never leave the
+            # companion running (it would also block the network's teardown).
+            subprocess.run(["docker", "rm", "-f", self.supervisor_name],
+                           capture_output=True, text=True, timeout=60)
+            raise
 
     @property
     def blog_dir(self):
@@ -339,15 +346,20 @@ def launch(image, network, options, addfinalizer, data_dir=None, volume=None,
         volume = Path(tempfile.mkdtemp())
         volume.chmod(0o755)
         created.append(volume)
-    container = AddonContainer(image, network, data_dir, volume, options)
-    LAUNCHED.append(container)
+    started = []
 
     def cleanup():
-        container.stop()
+        if started:
+            started[0].stop()
         for directory in created:
             remove_tree(directory)
 
+    # Registered before construction: a constructor that fails halfway must
+    # still get its temp directories cleaned up.
     addfinalizer(cleanup)
+    container = AddonContainer(image, network, data_dir, volume, options)
+    started.append(container)
+    LAUNCHED.append(container)
     if wait:
         container.wait_ready()
     return container
