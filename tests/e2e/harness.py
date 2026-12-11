@@ -69,28 +69,38 @@ def build_image():
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Ghost's stdout transport is pretty-printed: '[2026-12-11 20:26:06] INFO msg';
 # bashio logs '[20:26:05] ERROR: msg'. The bunyan JSON lives in the log files.
-_PRETTY_LEVEL = re.compile(r"^\[(?:[\d\-]+ [\d:]+|[\d:]+)\] ([A-Z]+)")
+# Levels count Ghost lines only (date-stamped) — bashio's own INFO lines are
+# the add-on scripts, not the application log the log_console option toggles.
+# Errors count both shapes: any ERROR on the console is a finding.
+_GHOST_PRETTY_LEVEL = re.compile(r"^\[\d{4}-\d{2}-\d{2} [\d:]+\] ([A-Z]+)")
+_ANY_PRETTY_LEVEL = re.compile(r"^\[(?:[\d\-]+ [\d:]+|[\d:]+)\] ([A-Z]+)")
 _LEVEL_NUMBERS = {"trace": 10, "debug": 20, "info": 30, "warn": 40,
                   "error": 50, "fatal": 60}
 
 
-def _pretty_level_lines(text):
-    for line in _ANSI.sub("", text).splitlines():
-        match = _PRETTY_LEVEL.match(line)
-        if match and match.group(1).lower() in _LEVEL_NUMBERS:
-            yield match.group(1).lower(), line
-
-
 def console_levels(text):
-    return [_LEVEL_NUMBERS[level] for level, _ in _pretty_level_lines(text)]
+    levels = []
+    for line in _ANSI.sub("", text).splitlines():
+        match = _GHOST_PRETTY_LEVEL.match(line)
+        if match and match.group(1).lower() in _LEVEL_NUMBERS:
+            levels.append(_LEVEL_NUMBERS[match.group(1).lower()])
+    return levels
 
 
 def console_error_lines(text):
-    return [line for level, line in _pretty_level_lines(text) if level == "error"]
+    errors = []
+    for line in _ANSI.sub("", text).splitlines():
+        match = _ANY_PRETTY_LEVEL.match(line)
+        if match and match.group(1).lower() == "error":
+            errors.append(line)
+    return errors
 
 
-def file_levels(text, name="ghost"):
-    """Bunyan levels of the JSON lines the file transport writes."""
+def file_levels(text, name="Log"):
+    """Bunyan levels of the JSON lines the file transport writes.
+
+    Ghost names its bunyan logger group "Log", not "ghost".
+    """
     levels = []
     for line in text.splitlines():
         if "{" not in line:
@@ -189,8 +199,12 @@ class AddonContainer:
             capture_output=True, text=True, timeout=60, check=True,
         ).stdout.strip()
         time.sleep(1)
+        # The real add-on runs with tmpfs /tmp (config.yaml); plain docker run
+        # would keep bashio's /tmp/.bashio options cache across `docker
+        # restart`, so a restart would not pick up new options.
         subprocess.run(
             ["docker", "run", "-d", "--name", self.name, "--network", network,
+             "--tmpfs", "/tmp",
              "--add-host", f"supervisor:{supervisor_ip}",
              "-v", f"{self.data_dir}:/data", "-v", f"{self.volume}:/config",
              "-p", f"127.0.0.1::{GHOST_PORT}", "-p", f"127.0.0.1::{INGRESS_PORT}",
