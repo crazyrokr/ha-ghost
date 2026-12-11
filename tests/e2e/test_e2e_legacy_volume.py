@@ -24,6 +24,10 @@ def legacy_volume(request, ghost_image, e2e_network):
     # (launched through harness.launch so a failed boot still has a finalizer;
     # launch does not remove a caller-supplied volume — the fixture owns it)
     volume = Path(tempfile.mkdtemp())
+    # 99-ghost chowns the /config mount point to the container's ghost user
+    # (uid 1000); mkdtemp's 0o700 would then lock out any host user with a
+    # different uid (CI runners run as uid 1001), so keep it traversable.
+    volume.chmod(0o755)
     request.addfinalizer(lambda: harness.remove_tree(volume))
     first = harness.launch(ghost_image, e2e_network, harness.default_options(),
                            addfinalizer=request.addfinalizer, volume=volume)
