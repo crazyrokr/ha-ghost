@@ -177,6 +177,21 @@ updates and restarts — typically a couple of megabytes, since the
 application itself stays inside the image. The `/share` mount is also
 available for extra data.
 
+## Running the e2e tests
+
+The Docker end-to-end suite lives in `tests/e2e/` and is skipped unless the
+gate is set:
+
+```bash
+GHOST_E2E=1 python -m pytest tests/e2e -v
+```
+
+It requires a running Docker daemon, and the first run builds the add-on
+image locally. The suite boots the real container and covers the SQLite and
+MySQL boot paths, option changes applied through restarts, legacy volume
+migration, and the ingress rewriter; CI runs it in the `e2e` job on pull
+requests and pushes.
+
 ## Documentation
 
 - [`docs/adr/0001-ghost-addon-architecture.md`](docs/adr/0001-ghost-addon-architecture.md) —

@@ -19,6 +19,7 @@ on:
       - main
   pull_request:
     branches:
+      - main
       - develop
 
 permissions:
@@ -46,3 +47,19 @@ jobs:
       contents: read
       id-token: write
       packages: write
+  e2e:
+    runs-on: ubuntu-latest
+    name: Docker e2e tests
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    concurrency:
+      group: "e2e-${{ github.ref }}"
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
+      - run: pip install pytest -r tests/requirements.txt
+      - run: GHOST_E2E=1 python -m pytest tests/e2e -v

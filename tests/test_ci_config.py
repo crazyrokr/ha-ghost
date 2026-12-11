@@ -195,6 +195,29 @@ def test_gha_workflows_references_share_one_commit_pin():
     assert len(refs) == 1, f"gha-workflows references drift across commits: {sorted(refs)}"
 
 
+def test_cicd_runs_e2e_suite():
+    # Given the CI workflow defines the e2e job
+    # When its steps are checked
+    # Then it runs the gated e2e suite with GHOST_E2E enabled, with
+    # least-privilege permissions and a generous timeout
+    workflow = yaml.safe_load(CICD.read_text(encoding="utf-8"))
+    e2e = workflow["jobs"]["e2e"]
+    assert e2e["runs-on"] == "ubuntu-latest"
+    assert e2e["permissions"] == {"contents": "read"}
+    script = "\n".join(step.get("run", "") for step in e2e["steps"])
+    assert "GHOST_E2E=1" in script
+    assert "pytest tests/e2e" in script
+
+
+def test_cicd_triggers_on_pull_requests_to_main():
+    # Given dependency-bump PRs target the default branch
+    # When the pull_request triggers are checked
+    # Then main is included, so bumps get e2e before merge, not after
+    workflow = yaml.safe_load(CICD.read_text(encoding="utf-8"))
+    triggers = workflow.get("on", workflow.get(True, {}))
+    assert "main" in triggers.get("pull_request", {}).get("branches", [])
+
+
 def test_test_dependencies_are_declared():
     # Given the Python test suite imports PyYAML
     # When CI installs tests/requirements.txt before running pytest
