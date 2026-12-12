@@ -656,3 +656,24 @@ add-on that runs [Ghost](https://ghost.org/) inside Home Assistant with:
   dark and light HA themes, the boot loader, the sign-in logo, sign-in to
   the panel, sign-out, the setup screen, and the direct 2368 port
   unchanged.
+- Docker e2e suite scripted (2026-12-11, CI): the manual Docker end-to-end
+  checks are now scripted in `tests/e2e/` and run against the built image:
+  fresh SQLite boot (console and file logging), option changes applied
+  through the s6 container environment (restart speed, `url` applied and
+  cleared, `log_console` off silencing the console while the log files keep
+  recording, an empty options.json booting on defaults), MySQL 8.4 migration
+  and revert to SQLite (per-test schemas, no stale connection variables after
+  revert, incomplete options exiting loudly), in-place migration of the
+  legacy in-volume app layout (user file and database row preserved), and the
+  ingress rewriter against the real Ghost (HTML rewrite with Content-Length
+  revalidated, gzip, redirect Location prefix, admin theme marker,
+  byte-identical passthrough for direct and non-HTML traffic, spoofed
+  ingress headers not rewritten). The suite is gated by `GHOST_E2E=1` — the
+  regular test run skips it — and the `e2e` CI job runs it on pull requests
+  and pushes. The job deliberately does not gate `run-builder` via `needs`:
+  publishing is not blocked on the suite's runtime; the intended gate is
+  making `e2e` a required status check on `main` in branch protection, a
+  repository-settings change to be applied manually
+  (`gh api repos/<owner>/<repo>/branches/main/protection`) and noted here as
+  a follow-up, not done by this change. SMTP mail delivery and full browser
+  sessions remain hermetic-test-covered only.
