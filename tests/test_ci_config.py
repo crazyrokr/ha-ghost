@@ -184,29 +184,35 @@ def test_renovate_ghost_app_rule_is_limited_to_ghost_6():
 
 def test_gha_workflows_references_share_one_commit_pin():
     # Given CI reuses the shared gha-workflows action and reusable workflow
-    # When their refs are collected
-    # Then every ref is the same full commit SHA (a branch or tag could
-    # move and change the pipeline behind the repository's back)
+    # When the builder refs are collected
+    # Then every builder ref is the same full commit SHA (a branch or tag
+    # could move and change the pipeline behind the repository's back).
+    # The e2e workflow may pin a different ref while its workflow lives on
+    # an unmerged gha-workflows branch; test_cicd_runs_e2e_suite pins it
+    # to a full SHA, and it converges to the builder pin once the branch
+    # merges and both refs are re-pinned together.
     workflow = CICD.read_text(encoding="utf-8")
-    refs = set(re.findall(r"crazyrokr/gha-workflows/[^@\s]+@([0-9a-f]+)", workflow))
+    refs = set(
+        re.findall(
+            r"crazyrokr/gha-workflows/(?:ha-addon-auto-locker|"
+            r"\.github/workflows/ha-addon-cicd\.yaml)@([0-9a-f]+)",
+            workflow,
+        )
+    )
     assert refs, "CI must reuse gha-workflows"
     for ref in refs:
         assert re.fullmatch(r"[0-9a-f]{40}", ref), f"not a full commit SHA: {ref}"
-    assert len(refs) == 1, f"gha-workflows references drift across commits: {sorted(refs)}"
+    assert len(refs) == 1, f"gha-workflows builder references drift across commits: {sorted(refs)}"
 
 
 def test_cicd_runs_e2e_suite():
-    # Given the CI workflow defines the e2e job
-    # When its steps are checked
-    # Then it runs the gated e2e suite with GHOST_E2E enabled, with
-    # least-privilege permissions and a generous timeout
+    # Given the workflow delegates the e2e job to the shared workflow
+    # When the job is checked
+    # Then it calls ha-addon-e2e.yaml pinned to a full commit SHA
     workflow = yaml.safe_load(CICD.read_text(encoding="utf-8"))
     e2e = workflow["jobs"]["e2e"]
-    assert e2e["runs-on"] == "ubuntu-latest"
-    assert e2e["permissions"] == {"contents": "read"}
-    script = "\n".join(step.get("run", "") for step in e2e["steps"])
-    assert "GHOST_E2E=1" in script
-    assert "pytest tests/e2e" in script
+    assert "ha-addon-e2e.yaml@" in e2e.get("uses", "")
+    assert re.fullmatch(r"[0-9a-f]{40}", e2e["uses"].split("@", 1)[1])
 
 
 def test_cicd_triggers_on_pull_requests_to_main():

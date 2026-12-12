@@ -48,18 +48,6 @@ jobs:
       id-token: write
       packages: write
   e2e:
-    runs-on: ubuntu-latest
-    name: Docker e2e tests
-    timeout-minutes: 45
+    uses: crazyrokr/gha-workflows/.github/workflows/ha-addon-e2e.yaml@6252e944a16c3eb715e08458c50da8de9be0d5bd
     permissions:
       contents: read
-    concurrency:
-      group: "e2e-${{ github.ref }}"
-      cancel-in-progress: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
-        with:
-          python-version: "3.13"
-      - run: pip install pytest -r tests/requirements.txt
-      - run: GHOST_E2E=1 python -m pytest tests/e2e -v

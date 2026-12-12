@@ -677,3 +677,16 @@ add-on that runs [Ghost](https://ghost.org/) inside Home Assistant with:
   (`gh api repos/<owner>/<repo>/branches/main/protection`) and noted here as
   a follow-up, not done by this change. SMTP mail delivery and full browser
   sessions remain hermetic-test-covered only.
+- e2e harness extraction (2026-12-12): the generic parts of the Docker e2e
+  harness — the add-on container with its fake-Supervisor companion, the
+  launch/teardown discipline, the pytest gate (renamed `HA_ADDON_E2E`), the
+  failure log dump and the mysql server fixture — moved to the
+  `ha-addon-e2e` Python package in `crazyrokr/gha-workflows`, consumed via a
+  git-pinned dependency and run in CI through that repo's `ha-addon-e2e`
+  reusable workflow. Rationale: the bashio-level invariants (Supervisor-API
+  options fetch, `/tmp` cache tmpfs, the uid-1000 mount-point chown) belong to
+  every bashio add-on, not to Ghost; one home fixes them once. This repo keeps
+  everything Ghost-specific: the port bindings, option defaults, the console
+  and bunyan log parsers, and all scenario tests. The package is pinned to a
+  branch-head SHA until the gha-workflows PR merges and tags `v0.1.0`
+  (re-pin then).
