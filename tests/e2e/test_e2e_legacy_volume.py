@@ -67,8 +67,8 @@ def test_legacy_volume_is_migrated_in_place(start_addon, legacy_volume):
     # (all container-owned content read through the container: read_file)
     addon = start_addon(volume=legacy_volume)
     assert addon.get(harness.GHOST_PORT, "/").status == 200
-    assert not (addon.blog_dir / "versions").exists()
-    assert not (addon.blog_dir / ".ghost-cli").exists()
+    assert not (addon.volume / "ghost" / "versions").exists()
+    assert not (addon.volume / "ghost" / ".ghost-cli").exists()
     config = json.loads(addon.read_file("/config/ghost/config.production.json"))
     assert "database" not in config
     assert addon.read_file("/config/ghost/content/images/e2e-sentinel.txt") == b"user upload\n"

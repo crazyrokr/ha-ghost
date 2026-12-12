@@ -20,10 +20,10 @@ def test_fresh_boot_creates_sqlite_database_and_seeds_content(booted_addon):
     # When the container finishes first boot
     # Then the built-in database file exists, the content tree is seeded
     # from the image, and no legacy app layout is present
-    assert (booted_addon.blog_dir / "content" / "data" / "ghost.db").is_file()
-    assert (booted_addon.blog_dir / "content" / "settings").is_dir()
-    assert (booted_addon.blog_dir / "config.production.json").is_file()
-    assert not (booted_addon.blog_dir / "versions").exists()
+    assert (booted_addon.volume / "ghost" / "content" / "data" / "ghost.db").is_file()
+    assert (booted_addon.volume / "ghost" / "content" / "settings").is_dir()
+    assert (booted_addon.volume / "ghost" / "config.production.json").is_file()
+    assert not (booted_addon.volume / "ghost" / "versions").exists()
 
 
 def test_console_carries_app_log_without_errors(booted_addon):

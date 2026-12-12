@@ -55,7 +55,7 @@ def test_log_console_off_keeps_files_but_not_console(start_addon):
     # transport writes bunyan JSON.
     addon = start_addon(options=harness.default_options() | {"log_console": False})
     assert 30 not in harness.console_levels(addon.logs())
-    names = [p.name for p in (addon.blog_dir / "content" / "logs").glob("*.log")
+    names = [p.name for p in (addon.volume / "ghost" / "content" / "logs").glob("*.log")
              if not p.name.endswith(".error.log")]
     assert names
     assert any(30 in harness.file_levels(
@@ -68,5 +68,5 @@ def test_empty_options_json_boots_on_defaults(start_addon):
     # Then it runs on SQLite with console logging
     addon = start_addon(options={})
     assert addon.get(harness.GHOST_PORT, "/").status == 200
-    assert (addon.blog_dir / "content" / "data" / "ghost.db").is_file()
+    assert (addon.volume / "ghost" / "content" / "data" / "ghost.db").is_file()
     assert 30 in harness.console_levels(addon.logs())

@@ -1,29 +1,21 @@
-"""Docker e2e harness for the Ghost add-on.
+"""Ghost-specific e2e helpers on top of the shared ha-addon-e2e harness.
 
-Boots the built add-on image under its real s6 init with host-mounted
-/data (options.json stands in for the Supervisor) and /config (the blog
-volume), and speaks HTTP to it. Every docker call carries a timeout; host
-directories the container wrote are chowned back before removal because
-the container runs as root.
+The generic container lifecycle, fake-supervisor companion and teardown
+helpers live in the ha_addon_e2e package (crazyrokr/gha-workflows);
+this module binds them to Ghost: the ports the add-on listens on, the
+option defaults from ghost/config.yaml, and the log parsers for Ghost's
+pretty-printed console and bunyan file transports.
 """
 
-import http.client
 import json
-import os
 import platform
 import re
-import shutil
 import subprocess
-import tempfile
-import time
-import urllib.error
-import urllib.request
-import uuid
-import warnings
-from collections import namedtuple
 from pathlib import Path
 
 import yaml
+from ha_addon_e2e import LAUNCHED, Response, chown, launch as _core_launch  # noqa: F401
+from ha_addon_e2e import reclaim, remove_tree  # noqa: F401
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -32,10 +24,6 @@ GHOST_PORT = 2368
 INGRESS_PORT = 2369
 INGRESS_TOKEN = "ZmFrZS1pbmdyZXNzLXRva2VuLWZvci1lMmUtdGVzdHM"
 INGRESS_PATH = f"/api/hassio_ingress/{INGRESS_TOKEN}"
-
-LAUNCHED = []
-
-Response = namedtuple("Response", ["status", "headers", "body"])
 
 _ARCH_BY_MACHINE = {
     "x86_64": "amd64",
@@ -114,252 +102,10 @@ def file_levels(text, name="Log"):
     return levels
 
 
-def chown(path, uid, gid):
-    try:
-        subprocess.run(
-            ["docker", "run", "--rm", "--network", "none", "--entrypoint", "chown",
-             "-v", f"{path}:/x", IMAGE_TAG, "-R", f"{uid}:{gid}", "/x"],
-            capture_output=True, text=True, timeout=120, check=True,
-        )
-        return True
-    except (subprocess.SubprocessError, OSError) as error:
-        warnings.warn(f"e2e: could not reclaim {path} ({error}); leaving as-is")
-        return False
-
-
-def reclaim(path):
-    return chown(path, os.getuid(), os.getgid())
-
-
-def remove_tree(path):
-    path = Path(path)
-    if not path.exists():
-        return
-    reclaim(path)
-    shutil.rmtree(path, ignore_errors=True)
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-_OPENER = urllib.request.build_opener(
-    _NoRedirect(), urllib.request.ProxyHandler({})
-)
-
-
-FAKE_SUPERVISOR_JS = """
-const http = require("http"), fs = require("fs");
-const ok = (res, data) => {
-    res.writeHead(200, {"content-type": "application/json"});
-    res.end(JSON.stringify({result: "ok", data: data}));
-};
-http.createServer((req, res) => {
-    const path = req.url.split("?")[0];
-    if (path === "/addons/self/options/config") {
-        let data = {};
-        try { data = JSON.parse(fs.readFileSync("/data/options.json", "utf8")); } catch (e) {}
-        ok(res, data);
-    } else if (path === "/supervisor/ping") {
-        ok(res, "pong");
-    } else if (path === "/addons/self/info" || path === "/info"
-               || path === "/supervisor/info" || path === "/core/info") {
-        ok(res, {});
-    } else {
-        res.writeHead(404, {"content-type": "application/json"});
-        res.end(JSON.stringify({result: "error", message: "not found"}));
-    }
-}).listen(80);
-"""
-
-
-class AddonContainer:
-    def __init__(self, image, network, data_dir, volume, options):
-        self.name = f"ha-ghost-e2e-{uuid.uuid4().hex}"
-        self.supervisor_name = f"ha-ghost-e2e-sup-{uuid.uuid4().hex}"
-        self.data_dir = Path(data_dir)
-        self.volume = Path(volume)
-        self.set_options(options)
-        # The base image's bashio reads the add-on options from the
-        # Supervisor API (GET /addons/self/options/config), not from the
-        # file, so every container gets a companion that serves the mounted
-        # options.json under the hostname `supervisor`. It is read per
-        # request, so set_options + restart picks new options up.
-        try:
-            subprocess.run(
-                ["docker", "run", "-d", "--name", self.supervisor_name,
-                 "--network", network, "-v", f"{self.data_dir}:/data",
-                 "--entrypoint", "node", image, "-e", FAKE_SUPERVISOR_JS],
-                capture_output=True, text=True, timeout=120, check=True,
-            )
-            supervisor_ip = subprocess.run(
-                ["docker", "inspect", "-f",
-                 "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
-                 self.supervisor_name],
-                capture_output=True, text=True, timeout=60, check=True,
-            ).stdout.strip()
-            time.sleep(1)
-            # The real add-on runs with tmpfs /tmp (config.yaml); plain docker
-            # run would keep bashio's /tmp/.bashio options cache across
-            # `docker restart`, so a restart would not pick up new options.
-            subprocess.run(
-                ["docker", "run", "-d", "--name", self.name, "--network", network,
-                 "--tmpfs", "/tmp",
-                 "--add-host", f"supervisor:{supervisor_ip}",
-                 "-v", f"{self.data_dir}:/data", "-v", f"{self.volume}:/config",
-                 "-p", f"127.0.0.1::{GHOST_PORT}", "-p", f"127.0.0.1::{INGRESS_PORT}",
-                 image],
-                capture_output=True, text=True, timeout=120, check=True,
-            )
-        except Exception:
-            # launch() has no finalizer for this object yet — never leave the
-            # companion running (it would also block the network's teardown).
-            subprocess.run(["docker", "rm", "-f", self.supervisor_name],
-                           capture_output=True, text=True, timeout=60)
-            raise
-
-    @property
-    def blog_dir(self):
-        return self.volume / "ghost"
-
-    def set_options(self, options):
-        self.data_dir.mkdir(parents=True, exist_ok=True)
-        (self.data_dir / "options.json").write_text(
-            json.dumps(options), encoding="utf-8"
-        )
-
-    def port(self, inner):
-        out = subprocess.run(
-            ["docker", "port", self.name, f"{inner}/tcp"],
-            capture_output=True, text=True, timeout=60, check=True,
-        )
-        return int(out.stdout.splitlines()[0].rsplit(":", 1)[1])
-
-    def get(self, inner_port, path, headers=None):
-        url = f"http://127.0.0.1:{self.port(inner_port)}{path}"
-        request = urllib.request.Request(url, headers=headers or {})
-        try:
-            with _OPENER.open(request, timeout=10) as response:
-                return Response(
-                    response.status,
-                    {k.lower(): v for k, v in response.headers.items()},
-                    response.read(),
-                )
-        except urllib.error.HTTPError as error:
-            return Response(
-                error.code,
-                {k.lower(): v for k, v in error.headers.items()},
-                error.read(),
-            )
-
-    def logs(self):
-        result = subprocess.run(
-            ["docker", "logs", self.name],
-            capture_output=True, text=True, timeout=60,
-        )
-        return result.stdout + result.stderr
-
-    def exec(self, cmd):
-        return subprocess.run(
-            ["docker", "exec", self.name, *cmd],
-            capture_output=True, text=True, timeout=60,
-        )
-
-    def read_file(self, container_path):
-        result = subprocess.run(
-            ["docker", "exec", self.name, "cat", container_path],
-            capture_output=True, timeout=60, check=True,
-        )
-        return result.stdout
-
-    def state_running(self):
-        result = subprocess.run(
-            ["docker", "inspect", "-f", "{{.State.Running}}", self.name],
-            capture_output=True, text=True, timeout=60,
-        )
-        return result.stdout.strip() == "true"
-
-    def exit_code(self):
-        result = subprocess.run(
-            ["docker", "inspect", "-f", "{{.State.ExitCode}}", self.name],
-            capture_output=True, text=True, timeout=60,
-        )
-        return int(result.stdout.strip())
-
-    def wait_ready(self, deadline_s=120):
-        deadline = time.monotonic() + deadline_s
-        while time.monotonic() < deadline:
-            if not self.state_running():
-                raise RuntimeError(
-                    f"{self.name} exited before becoming ready:\n{self.logs()[-4000:]}"
-                )
-            try:
-                if self.get(GHOST_PORT, "/").status == 200:
-                    return
-            except (OSError, http.client.HTTPException, subprocess.CalledProcessError):
-                pass
-            time.sleep(1)
-        raise RuntimeError(
-            f"{self.name} not ready within {deadline_s}s:\n{self.logs()[-4000:]}"
-        )
-
-    def wait_stopped(self, deadline_s=60):
-        deadline = time.monotonic() + deadline_s
-        while time.monotonic() < deadline:
-            if not self.state_running():
-                return True
-            time.sleep(1)
-        return False
-
-    def restart(self, deadline_s=60):
-        subprocess.run(
-            ["docker", "restart", self.name],
-            capture_output=True, text=True, timeout=120, check=True,
-        )
-        self.wait_ready(deadline_s)
-
-    def stop(self):
-        for name in (self.name, self.supervisor_name):
-            subprocess.run(
-                ["docker", "rm", "-f", name],
-                capture_output=True, text=True, timeout=60,
-            )
-
-    def graceful_stop(self):
-        subprocess.run(
-            ["docker", "stop", self.name],
-            capture_output=True, text=True, timeout=60, check=True,
-        )
-
-
-def launch(image, network, options, addfinalizer, data_dir=None, volume=None,
-           wait=True):
+def launch(image, network, options=None, addfinalizer=None, data_dir=None,
+           volume=None, wait=True):
     if options is None:
         options = default_options()
-    created = []
-    if data_dir is None:
-        data_dir = Path(tempfile.mkdtemp())
-        data_dir.chmod(0o755)
-        created.append(data_dir)
-    if volume is None:
-        volume = Path(tempfile.mkdtemp())
-        volume.chmod(0o755)
-        created.append(volume)
-    started = []
-
-    def cleanup():
-        if started:
-            started[0].stop()
-        for directory in created:
-            remove_tree(directory)
-
-    # Registered before construction: a constructor that fails halfway must
-    # still get its temp directories cleaned up.
-    addfinalizer(cleanup)
-    container = AddonContainer(image, network, data_dir, volume, options)
-    started.append(container)
-    LAUNCHED.append(container)
-    if wait:
-        container.wait_ready()
-    return container
+    return _core_launch(image, network, options, addfinalizer,
+                        ports=(GHOST_PORT, INGRESS_PORT),
+                        data_dir=data_dir, volume=volume, wait=wait)

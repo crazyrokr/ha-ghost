@@ -32,7 +32,7 @@ def test_mysql_boot_migrates_and_skips_sqlite(start_addon, mysql):
     assert mysql.count_tables("e2e_boot") >= 50  # sanity bound that migrations ran
     # (ADR records 102 tables on Ghost 6, but the named-table check does the real work)
     assert mysql.count_named_tables("e2e_boot", ["posts", "users", "settings", "migrations"]) == 4
-    assert not (addon.blog_dir / "content" / "data" / "ghost.db").exists()
+    assert not (addon.volume / "ghost" / "content" / "data" / "ghost.db").exists()
 
 
 def test_reverting_to_sqlite_clears_stale_database_vars(start_addon, mysql):
@@ -46,7 +46,7 @@ def test_reverting_to_sqlite_clears_stale_database_vars(start_addon, mysql):
     addon.set_options(harness.default_options())
     addon.restart(deadline_s=120)
     assert addon.get(harness.GHOST_PORT, "/").status == 200
-    assert (addon.blog_dir / "content" / "data" / "ghost.db").is_file()
+    assert (addon.volume / "ghost" / "content" / "data" / "ghost.db").is_file()
     env_listing = addon.exec(["ls", "/run/s6/container_environment"]).stdout.split()
     assert "database__client" in env_listing
     assert addon.exec(

@@ -1,1 +1,2 @@
 PyYAML==6.0.3
+ha-addon-e2e @ git+https://github.com/crazyrokr/gha-workflows.git@6252e944a16c3eb715e08458c50da8de9be0d5bd#subdirectory=ha-addon-e2e
