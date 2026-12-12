@@ -183,58 +183,44 @@ def test_renovate_ghost_app_rule_is_limited_to_ghost_6():
 
 
 def test_gha_workflows_references_share_one_commit_pin():
-    # Given CI reuses the shared gha-workflows action and reusable workflow
-    # When the builder refs are collected
-    # Then every builder ref is the same full commit SHA (a branch or tag
-    # could move and change the pipeline behind the repository's back).
-    # The e2e workflow may pin a different ref while its workflow lives on
-    # an unmerged gha-workflows branch; test_cicd_runs_e2e_suite pins it
-    # to a full SHA, and it converges to the builder pin once the branch
-    # merges and both refs are re-pinned together.
+    # Given CI reuses the shared gha-workflows action and reusable workflows
+    # When their refs are collected
+    # Then every ref is the same full commit SHA (a branch or tag could
+    # move and change the pipeline behind the repository's back)
     workflow = CICD.read_text(encoding="utf-8")
-    refs = set(
-        re.findall(
-            r"crazyrokr/gha-workflows/(?:ha-addon-auto-locker|"
-            r"\.github/workflows/ha-addon-cicd\.yaml)@([0-9a-f]+)",
-            workflow,
-        )
-    )
+    refs = set(re.findall(r"crazyrokr/gha-workflows/[^@\s]+@([0-9a-f]+)", workflow))
     assert refs, "CI must reuse gha-workflows"
     for ref in refs:
         assert re.fullmatch(r"[0-9a-f]{40}", ref), f"not a full commit SHA: {ref}"
-    assert len(refs) == 1, f"gha-workflows builder references drift across commits: {sorted(refs)}"
+    assert len(refs) == 1, f"gha-workflows references drift across commits: {sorted(refs)}"
 
 
 def test_cicd_runs_e2e_suite():
     # Given the workflow delegates the e2e job to the shared workflow
     # When the job is checked
-    # Then it calls ha-addon-e2e.yaml pinned to a full commit SHA and
+    # Then it calls ha-app-e2e.yaml pinned to a full commit SHA and
     # grants the job least-privilege read-only contents access
     workflow = yaml.safe_load(CICD.read_text(encoding="utf-8"))
     e2e = workflow["jobs"]["e2e"]
-    assert "ha-addon-e2e.yaml@" in e2e.get("uses", "")
+    assert "ha-app-e2e.yaml@" in e2e.get("uses", "")
     assert re.fullmatch(r"[0-9a-f]{40}", e2e["uses"].split("@", 1)[1])
     assert e2e["permissions"] == {"contents": "read"}
 
 
-def test_unmerged_gha_workflows_pins_carry_repin_todo():
-    # Given the e2e package and workflow pins point at an unmerged
-    # gha-workflows branch head
-    # When both pin sites are inspected
-    # Then each carries a re-pin TODO next to the pin, so the follow-up
-    # cannot silently outlive the branch it waits on
-    sites = (
-        (CICD.read_text(encoding="utf-8"), "ha-addon-e2e.yaml@"),
-        ((REPO_ROOT / "tests" / "requirements.txt").read_text(encoding="utf-8"),
-         "ha-addon-e2e @"),
+def test_requirements_pin_matches_workflow_pins():
+    # Given the harness package and the reusable workflows come from one repo
+    # When both pins are read
+    # Then they name the same commit, so the harness the tests import and
+    # the CI workflow that runs them cannot drift apart
+    workflow = CICD.read_text(encoding="utf-8")
+    workflow_pins = set(
+        re.findall(r"crazyrokr/gha-workflows/[^@\s]+@([0-9a-f]{40})", workflow)
     )
-    for text, marker in sites:
-        lines = text.splitlines()
-        idx = next(i for i, line in enumerate(lines) if marker in line)
-        context = " ".join(lines[max(0, idx - 1):idx + 1])
-        assert "TODO" in context and "re-pin" in context, (
-            f"pin site for {marker!r} must carry a re-pin TODO: {context!r}"
-        )
+    assert len(workflow_pins) == 1, f"workflow pins drift: {sorted(workflow_pins)}"
+    requirements = (REPO_ROOT / "tests" / "requirements.txt").read_text(encoding="utf-8")
+    match = re.search(r"gha-workflows\.git@([0-9a-f]{40})", requirements)
+    assert match, "requirements must pin the harness to a full gha-workflows commit"
+    assert match.group(1) == workflow_pins.pop()
 
 
 def test_cicd_triggers_on_pull_requests_to_main():

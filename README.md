@@ -183,15 +183,15 @@ The Docker end-to-end suite lives in `tests/e2e/` and is skipped unless the
 gate is set:
 
 ```bash
-HA_ADDON_E2E=1 python -m pytest tests/e2e -v
+HA_APP_E2E=1 python -m pytest tests/e2e -v
 ```
 
 It requires a running Docker daemon, and the first run builds the add-on
 image locally. The generic harness (container lifecycle, fake-Supervisor
-companion, gate) is the shared [`ha-addon-e2e`](https://github.com/crazyrokr/gha-workflows)
+companion, gate) is the shared [`ha-app-e2e`](https://github.com/crazyrokr/gha-workflows)
 package; this repo keeps the Ghost-specific scenarios: SQLite and MySQL boot
 paths, option changes applied through restarts, legacy volume migration, and
-the ingress rewriter. CI runs the suite through the shared `ha-addon-e2e`
+the ingress rewriter. CI runs the suite through the shared `ha-app-e2e`
 reusable workflow on pull requests and pushes.
 
 ## Documentation

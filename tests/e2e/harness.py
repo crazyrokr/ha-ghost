@@ -1,7 +1,7 @@
-"""Ghost-specific e2e helpers on top of the shared ha-addon-e2e harness.
+"""Ghost-specific e2e helpers on top of the shared ha-app-e2e harness.
 
 The generic container lifecycle, fake-supervisor companion and teardown
-helpers live in the ha_addon_e2e package (crazyrokr/gha-workflows);
+helpers live in the ha_app_e2e package (crazyrokr/gha-workflows);
 this module binds them to Ghost: the ports the add-on listens on, the
 option defaults from ghost/config.yaml, and the log parsers for Ghost's
 pretty-printed console and bunyan file transports.
@@ -14,8 +14,8 @@ import subprocess
 from pathlib import Path
 
 import yaml
-from ha_addon_e2e import LAUNCHED, Response, chown, launch as _core_launch  # noqa: F401
-from ha_addon_e2e import reclaim, remove_tree  # noqa: F401
+from ha_app_e2e import LAUNCHED, Response, chown, launch as _core_launch  # noqa: F401
+from ha_app_e2e import reclaim, remove_tree  # noqa: F401
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 

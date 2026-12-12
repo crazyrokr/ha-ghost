@@ -1,7 +1,7 @@
 """Fixtures for the Ghost Docker e2e suite.
 
 The gate, the docker/e2e_network/mysql fixtures and the failure log dump
-come from the shared ha_addon_e2e plugins (declared in the root
+come from the shared ha_app_e2e plugins (declared in the root
 conftest.py); this file keeps what is Ghost-specific: building the image
 and the add-on container fixtures.
 """

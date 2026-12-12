@@ -33,13 +33,13 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: crazyrokr/gha-workflows/ha-addon-auto-locker@c03d56f69b5ae10ccfee1afaa56bce98e3a696ae # master
+      - uses: crazyrokr/gha-workflows/ha-app-auto-locker@ea144c27b7eb77236d3909e3f15ea6949dba50ad # master
         with:
           branch: ${{ github.event.inputs.branch }}
           lookup_sources: Dockerfile
   run-builder:
     needs: auto-lock
-    uses: crazyrokr/gha-workflows/.github/workflows/ha-addon-cicd.yaml@c03d56f69b5ae10ccfee1afaa56bce98e3a696ae # master
+    uses: crazyrokr/gha-workflows/.github/workflows/ha-app-cicd.yaml@ea144c27b7eb77236d3909e3f15ea6949dba50ad # master
     with:
       force_build: ${{ inputs.force_build || false }}
     secrets: inherit
@@ -48,7 +48,6 @@ jobs:
       id-token: write
       packages: write
   e2e:
-    # TODO: re-pin to ha-addon-e2e-v0.1.0 after the gha-workflows PR merges
-    uses: crazyrokr/gha-workflows/.github/workflows/ha-addon-e2e.yaml@6252e944a16c3eb715e08458c50da8de9be0d5bd
+    uses: crazyrokr/gha-workflows/.github/workflows/ha-app-e2e.yaml@ea144c27b7eb77236d3909e3f15ea6949dba50ad # master
     permissions:
       contents: read
