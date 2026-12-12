@@ -48,6 +48,7 @@ jobs:
       id-token: write
       packages: write
   e2e:
+    # TODO: re-pin to ha-addon-e2e-v0.1.0 after the gha-workflows PR merges
     uses: crazyrokr/gha-workflows/.github/workflows/ha-addon-e2e.yaml@6252e944a16c3eb715e08458c50da8de9be0d5bd
     permissions:
       contents: read

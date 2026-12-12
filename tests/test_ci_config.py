@@ -208,11 +208,33 @@ def test_gha_workflows_references_share_one_commit_pin():
 def test_cicd_runs_e2e_suite():
     # Given the workflow delegates the e2e job to the shared workflow
     # When the job is checked
-    # Then it calls ha-addon-e2e.yaml pinned to a full commit SHA
+    # Then it calls ha-addon-e2e.yaml pinned to a full commit SHA and
+    # grants the job least-privilege read-only contents access
     workflow = yaml.safe_load(CICD.read_text(encoding="utf-8"))
     e2e = workflow["jobs"]["e2e"]
     assert "ha-addon-e2e.yaml@" in e2e.get("uses", "")
     assert re.fullmatch(r"[0-9a-f]{40}", e2e["uses"].split("@", 1)[1])
+    assert e2e["permissions"] == {"contents": "read"}
+
+
+def test_unmerged_gha_workflows_pins_carry_repin_todo():
+    # Given the e2e package and workflow pins point at an unmerged
+    # gha-workflows branch head
+    # When both pin sites are inspected
+    # Then each carries a re-pin TODO next to the pin, so the follow-up
+    # cannot silently outlive the branch it waits on
+    sites = (
+        (CICD.read_text(encoding="utf-8"), "ha-addon-e2e.yaml@"),
+        ((REPO_ROOT / "tests" / "requirements.txt").read_text(encoding="utf-8"),
+         "ha-addon-e2e @"),
+    )
+    for text, marker in sites:
+        lines = text.splitlines()
+        idx = next(i for i, line in enumerate(lines) if marker in line)
+        context = " ".join(lines[max(0, idx - 1):idx + 1])
+        assert "TODO" in context and "re-pin" in context, (
+            f"pin site for {marker!r} must carry a re-pin TODO: {context!r}"
+        )
 
 
 def test_cicd_triggers_on_pull_requests_to_main():
